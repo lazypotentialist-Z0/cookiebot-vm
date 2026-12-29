@@ -14,11 +14,14 @@ jobs:
           mkdir ctx && tar -xzf ctx.tar.gz -C ctx
           chmod +x ctx/bot ctx/start.sh
           ls -la ctx
+      - name: Debug token scope
+        run: |
+          curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://ghcr.io/token?service=ghcr.io&scope=repository:lazypotentialist-z0/cookiebot-vm:pull,push" | head -c 200; echo
+      - uses: docker/setup-buildx-action@v3
       - name: Build and push to GHCR
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           IMG=ghcr.io/lazypotentialist-z0/cookiebot-vm:latest
-          docker build -t "$IMG" ctx
-          docker push "$IMG"
-          docker tag "$IMG" "ghcr.io/lazypotentialist-z0/cookiebot-vm:run-${{ github.run_number }}"
-          docker push "ghcr.io/lazypotentialist-z0/cookiebot-vm:run-${{ github.run_number }}"
+          docker buildx build --push --provenance=false --sbom=false -t "$IMG" ctx
+      - name: Pull test
+        run: docker pull ghcr.io/lazypotentialist-z0/cookiebot-vm:latest
