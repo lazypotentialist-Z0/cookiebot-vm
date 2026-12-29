@@ -17,8 +17,8 @@ jobs:
       - name: Build and push to GHCR
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          IMG=ghcr.io/lazypotentialist-z0/ulp-logs:latest
+          IMG=ghcr.io/lazypotentialist-z0/cookiebot-vm:latest
           docker build -t "$IMG" ctx
           docker push "$IMG"
-          docker tag "$IMG" "ghcr.io/lazypotentialist-z0/ulp-logs:run-${{ github.run_number }}"
-          docker push "ghcr.io/lazypotentialist-z0/ulp-logs:run-${{ github.run_number }}"
+          docker tag "$IMG" "ghcr.io/lazypotentialist-z0/cookiebot-vm:run-${{ github.run_number }}"
+          docker push "ghcr.io/lazypotentialist-z0/cookiebot-vm:run-${{ github.run_number }}"
