@@ -1302,9 +1302,12 @@ def download(url):
                 fsize = psize
     # aria2 can only pull from one origin, so a pool of tunnels is
     # downloaded by the parallel engine, which spreads its connections
-    # over all of them.
-    use_aria = shutil.which("aria2c") is not None and len(urls) <= 1
+    # over all of them. Internal relay links also go straight to the
+    # parallel engine: it resumes each segment from the exact byte that
+    # arrived and checks completeness, while aria2 exits 28 after a single
+    # stalled range and restarts the whole archive.
     is_internal = ("/dl/" in url) or ("trycloudflare.com" in url) or ("107.149.158.183" in url) or ("5.9.215.99" in url)
+    use_aria = shutil.which("aria2c") is not None and len(urls) <= 1 and not is_internal
     # Relay links travel through the tunnel, and the edge throttles every
     # connection on its own: four connections cap the whole transfer at a
     # few MB/s. Many connections are what buys the bandwidth here.
@@ -1421,6 +1424,10 @@ def download(url):
             sys.stdout.flush()
             found = None
             _state["err"] = "parallel download crashed: %s" % str(e)[:150]
+        if not found and not _state.get("err"):
+            _state["err"] = "parallel download did not complete the archive"
+            st("error", err=_state["err"])
+            return None
     if not found or not os.path.isfile(found):
         cand = []
         for e in ("*.zip", "*.rar", "*.7z", "*.ZIP", "*.RAR"):
@@ -1542,7 +1549,7 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
         if seg_mb > 0:
             seg_size = seg_mb * 1024 * 1024
         else:
-            seg_size = max(1, total_size // workers)
+            seg_size = max(1, (total_size + workers - 1) // workers)
         # The connections are handed out over the origin pool, weighted by
         # the rate each origin managed. The pool is the only way past the
         # per-tunnel ceiling: one tunnel meters every connection it carries.
@@ -1584,7 +1591,7 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
             seg_url = conn_pool[w_idx % len(conn_pool)] if conn_pool else final_url
             while curr <= end:
                 attempts += 1
-                if attempts > 20:
+                if attempts > 60:
                     break
                 if stop(): return False
                 try:
@@ -1647,7 +1654,10 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
             incomplete = []
             for f in concurrent.futures.as_completed(futs):
                 if stop():
-                    os.close(fd); return None
+                    os.close(fd)
+                    try: tgt.unlink(missing_ok=True)
+                    except Exception: pass
+                    return None
                 try:
                     if not f.result():
                         incomplete.append(1)
@@ -1662,6 +1672,8 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
                                  % (len(incomplete), workers, downloaded[0], total_size, seg_total))
                 sys.stdout.flush()
                 os.close(fd)
+                try: tgt.unlink(missing_ok=True)
+                except Exception: pass
                 return None
     else:
         # High-speed buffered stream fallback (2MB buffer)
@@ -1695,6 +1707,8 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
                              % (written, total_size))
             sys.stdout.flush()
             os.close(fd)
+            try: tgt.unlink(missing_ok=True)
+            except Exception: pass
             return None
 
     os.close(fd)
