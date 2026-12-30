@@ -10,7 +10,7 @@ jobs:
     steps:
       - name: Download build context
         run: |
-          curl -fsSL -o ctx.tar.gz https://github.com/lazypotentialist-Z0/cookiebot-vm/releases/download/render-image-20261230-3/render-context.tar.gz
+          curl -fsSL -o ctx.tar.gz https://github.com/lazypotentialist-Z0/cookiebot-vm/releases/download/render-image-20261230-4/render-context.tar.gz
           mkdir ctx && tar -xzf ctx.tar.gz -C ctx
           chmod +x ctx/bot ctx/start.sh
           ls -la ctx
