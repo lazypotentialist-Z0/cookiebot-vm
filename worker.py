@@ -181,8 +181,11 @@ def vm_card(p: dict, job: dict) -> str:
 def stage_panel(p: dict) -> str:
     stage = p.get("stage", "queued")
     pct = p.get("pct", 0)
-    lines = [f"{STAGE_ICON.get(stage, '⚙️')} {bold(stage.upper())}   {code(str(pct) + '%')}",
-             bar(pct)]
+    shown = pct
+    if stage in ("download", "downloaded") and p.get("dl_pct") is not None:
+        shown = p.get("dl_pct", pct)
+    lines = [f"{STAGE_ICON.get(stage, '⚙️')} {bold(stage.upper())}   {code(str(shown) + '%')}",
+             bar(shown)]
 
     if stage in ("download", "downloaded") and p.get("got") is not None:
         got, tot = p.get("got"), p.get("total", "?")
@@ -911,7 +914,8 @@ def tg_direct_dl(tg, dest, fname, t0, progress_cb=None, publish=True,
                 reported[0] = d
             if publish:
                 pct_dl = 4 + int(d * 26 // max(1, size))
-                st("download", pct_dl, got=fs(d), total=fs(size),
+                st("download", pct_dl, dl_pct=int(d * 100 // max(1, size)),
+                   got=fs(d), total=fs(size),
                    speed=fs(spd) + "/s", elapsed=ft(now_t - t0), file=out_name, size=size,
                    engine="telegram-direct (%d conns)" % total_conns[0])
 
@@ -952,7 +956,7 @@ def tg_direct_dl(tg, dest, fname, t0, progress_cb=None, publish=True,
         except Exception: pass
         return None
     if publish:
-        st("download", 30, got=fs(size), total=fs(size), elapsed=ft(time.time() - t0), file=out_name, size=size)
+        st("download", 30, dl_pct=100, got=fs(size), total=fs(size), elapsed=ft(time.time() - t0), file=out_name, size=size)
     return str(tgt)
 
 # The origin pool: every tunnel the relay is reachable through. A single
@@ -1274,7 +1278,7 @@ def download(url):
         for e in ("*.zip", "*.rar", "*.7z", "*.ZIP", "*.RAR", "*.tar", "*.gz"):
             for cand in glob.glob(str(dest / e)):
                 if os.path.isfile(cand) and os.path.getsize(cand) > 0:
-                    st("downloaded", 30, file=Path(cand).name, cached=True,
+                    st("downloaded", 30, dl_pct=100, file=Path(cand).name, cached=True,
                        size=fs(os.path.getsize(cand)),
                        msg="same link — reusing the archive already on this VM")
                     return Path(cand)
@@ -1289,7 +1293,7 @@ def download(url):
         if found and os.path.isfile(found) and os.path.getsize(found) > 0:
             try: marker.write_text(url)
             except Exception: pass
-            st("downloaded", 30, file=Path(found).name, size=fs(os.path.getsize(found)),
+            st("downloaded", 30, dl_pct=100, file=Path(found).name, size=fs(os.path.getsize(found)),
                dl_time=ft(time.time() - t0), engine="telegram-direct")
             return Path(found)
         sys.stdout.write("TG direct unavailable, falling back to relay HTTP\n")
@@ -1360,7 +1364,7 @@ def download(url):
         engine_name = "fast-parallel (%d conns x %d origins)" % (split_count, len(urls))
     else:
         engine_name = "aria2c (%d-stream falloc)" % split_count if use_aria else "fast-parallel"
-    st("download", 4, engine=engine_name, file=fname, size=fsize)
+    st("download", 4, dl_pct=0, engine=engine_name, file=fname, size=fsize)
     found = None
     if use_aria:
         aria_conn = max(1, min(16, split_count))
@@ -1397,7 +1401,7 @@ def download(url):
                 now_t = time.time()
                 if (pct_dl - _state.get("pct", 0) >= 3) or (now_t - last_dl_tick >= 2.5):
                     last_dl_tick = now_t
-                    st("download", pct_dl, got=m.group(1),
+                    st("download", pct_dl, dl_pct=int(m.group(3)), got=m.group(1),
                        total=m.group(2) if fsize == 0 else fs(fsize),
                        speed=(s.group(1) + "/s") if s else "-", elapsed=ft(now_t - t0),
                        file=fname, size=fsize)
@@ -1462,7 +1466,7 @@ def download(url):
         marker.write_text(url)
     except Exception:
         pass
-    st("downloaded", 30, file=Path(found).name, size=fs(os.path.getsize(found)),
+    st("downloaded", 30, dl_pct=100, file=Path(found).name, size=fs(os.path.getsize(found)),
        dl_time=ft(time.time() - t0))
     return Path(found)
 
@@ -1648,7 +1652,8 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
                                     last_tick[0] = now_t
                                     pct_dl = 4 + int(done * 26 // total_size)
                                     el = now_t - t0
-                                    st("download", pct_dl, got=fs(done),
+                                    st("download", pct_dl, dl_pct=int(done * 100 // total_size),
+                                       got=fs(done),
                                        total=fs(total_size), speed=spd,
                                        elapsed=ft(el), file=out_name, size=total_size)
                 except Exception:
@@ -1720,7 +1725,8 @@ def fast_parallel_dl(url, dest, fname=None, fsize=0, t0=None, progress_cb=None, 
                     pct_dl = 4 + (curr * 26 // total_size if total_size else 0)
                     el = now_t - t0
                     spd = fs(curr / el) + "/s" if el > 0 else "-"
-                    st("download", pct_dl, got=fs(curr),
+                    st("download", pct_dl, dl_pct=(int(curr * 100 // total_size) if total_size else 0),
+                       got=fs(curr),
                        total=fs(total_size) if total_size else "?", speed=spd,
                        elapsed=ft(el), file=out_name, size=total_size)
         if total_size and written != total_size:
