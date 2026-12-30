@@ -310,11 +310,32 @@ def pub(force=False):
     if len(PB) > 4:
         PB[4] = cur_stage
     try:
+        txt = live_text(job_ctx())
         r = tg_post(TG_API + "editMessageText", tries=3, timeout=30, json={
-            "chat_id": CHAT, "message_id": PB[1], "text": live_text(job_ctx()),
+            "chat_id": CHAT, "message_id": PB[1], "text": txt,
             "parse_mode": "HTML"})
         if r is not None and getattr(r, "status_code", 0) == 200:
             PB[3] += 1
+        elif (r is not None and getattr(r, "status_code", 0) == 400
+              and "there is no text in the message to edit" in (getattr(r, "text", "") or "")):
+            # Older bots sent the job card as a GIF with caption. Bot API
+            # editMessageText cannot edit a media message; replace it once
+            # with a real text card so live progress works.
+            tg_post(TG_API + "deleteMessage", tries=1, timeout=15,
+                    json={"chat_id": CHAT, "message_id": PB[1]})
+            rn = tg_post(TG_API + "sendMessage", tries=3, timeout=30, json={
+                "chat_id": CHAT, "text": txt, "parse_mode": "HTML",
+                "reply_markup": {"inline_keyboard": [[
+                    {"text": "❌ Cancel", "callback_data": "cancel"}]]}})
+            if rn is not None and getattr(rn, "status_code", 0) == 200:
+                try:
+                    PB[1] = (rn.json().get("result") or {}).get("message_id") or PB[1]
+                except Exception:
+                    pass
+                PB[3] += 1
+            elif rn is not None:
+                sys.stdout.write("tg card replace %s: %s\n" % (rn.status_code, rn.text[:150]))
+                sys.stdout.flush()
         elif r is not None and "message is not modified" not in (getattr(r, "text", "") or ""):
             sys.stdout.write("tg edit %s: %s\n" % (r.status_code, r.text[:150])); sys.stdout.flush()
     except Exception as e:
