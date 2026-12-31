@@ -1,0 +1,50 @@
+name: test-gofile
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: test
+        run: |
+          which node || true
+          node --version || true
+          python3 - <<'PY'
+import json, urllib.request, subprocess, tempfile, time
+UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+LANG="en-US"
+def call(url,data=None,headers=None):
+    r=urllib.request.Request(url,data=data,headers=headers or {})
+    with urllib.request.urlopen(r,timeout=30) as resp: return resp.status, resp.read()
+try:
+    st,b=call("https://api.gofile.io/accounts",data=b"{}",headers={"Content-Type":"application/json","User-Agent":UA})
+    print("accounts",st,b[:120])
+    tok=json.loads(b)["data"]["token"]
+except Exception as e:
+    print("accounts ERR",repr(e)); raise SystemExit
+try:
+    st,js=call("https://gofile.io/js/wt.obf.js",headers={"User-Agent":UA})
+    print("js",st,len(js))
+    with tempfile.NamedTemporaryFile("wb",suffix=".js",delete=False) as f: f.write(js); jsp=f.name
+    harness=("const fs=require('fs'),vm=require('vm');const code=fs.readFileSync(process.argv[2],'utf8');"
+             f"const ctx={{navigator:{{userAgent:{UA!r},language:{LANG!r}}},console}};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);"
+             f"console.log(ctx.generateWT({tok!r}));")
+    with tempfile.NamedTemporaryFile("w",suffix=".js",delete=False) as f: f.write(harness); hp=f.name
+    out=subprocess.run(["node",hp,jsp],capture_output=True,text=True,timeout=60)
+    print("node rc",out.returncode,"out",out.stdout.strip()[-80:],"err",out.stderr[:100])
+    wt=out.stdout.strip().splitlines()[-1].strip() if out.stdout.strip() else ""
+except Exception as e:
+    print("wt ERR",repr(e)); wt=""
+if wt:
+    try:
+        st,b=call("https://api.gofile.io/contents/pDwTb1Fu?page=1&pageSize=1000&sortField=name&sortDirection=1",headers={"Authorization":f"Bearer {tok}","X-Website-Token":wt,"X-BL":LANG,"User-Agent":UA})
+        print("contents",st,b[:300])
+        d=json.loads(b).get("data",{}); ch=d.get("children") or {}; f=list(ch.values())[0] if isinstance(ch,dict) and ch else d
+        link=f.get("link"); print("link",link)
+        if link:
+            r=urllib.request.Request(link,headers={"Cookie":f"accountToken={tok}","User-Agent":UA,"Range":"bytes=0-20"})
+            with urllib.request.urlopen(r,timeout=30) as resp:
+                print("cdn",resp.status,len(resp.read()),resp.headers.get("Content-Range"))
+    except Exception as e:
+        print("contents ERR",repr(e))
+PY
